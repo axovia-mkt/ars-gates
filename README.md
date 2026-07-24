@@ -23,7 +23,9 @@ hooks work offline). Reference by `@v1`; never fork the logic.
 - **Local hooks:** `lefthook install` (runs the pinned pre-commit gate).
 
 Both CI paths use the pinned gitleaks **binary** (MIT, free) — not `gitleaks-action`, which
-requires a paid license for org-owned repos.
+requires a paid license for org-owned repos. To switch to `gitleaks-action` later (adds
+SARIF upload to the Security tab, needs a paid license), see
+[`docs/alternative-gitleaks-action.md`](docs/alternative-gitleaks-action.md).
 
 ## Stamp a repo
 
