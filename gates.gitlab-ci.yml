@@ -1,9 +1,27 @@
+# GitLab equivalent of the GitHub gates workflow. Consumers add ONE line:
+#   include: { remote: 'https://raw.githubusercontent.com/axovia-mkt/ars-gates/v1/gates.gitlab-ci.yml' }
+# The stamped repo must carry root .gitleaks.toml and .ars/{gitleaks-base.toml,gitignore-hygiene.sh,service-role-scan.sh}.
+#
+# Uses a base image WITH a shell + the pinned gitleaks BINARY (parity with the GitHub side),
+# NOT the gitleaks Docker image: that image's ENTRYPOINT is `gitleaks`, so GitLab cannot
+# attach a shell and the `script:` never runs. The binary path also sidesteps any license.
 ars-gates:
-  image: zricethezav/gitleaks:latest   # pin to a digest in v1 tag
+  image: debian:stable-slim
   stage: test
+  variables:
+    GIT_DEPTH: "0"          # full clone: gitleaks detect scans history (default is shallow)
+    GITLEAKS_VERSION: "8.30.1"
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git
+    - curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar -xz -C /usr/local/bin gitleaks
   script:
-    - gitleaks detect --config .gitleaks.toml --redact -v
+    - for f in .gitleaks.toml .ars/gitleaks-base.toml .ars/gitignore-hygiene.sh .ars/service-role-scan.sh; do test -f "$f" || { echo "ARS: missing $f — run the ARS stamping checklist"; exit 1; }; done
+    - gitleaks detect --config .gitleaks.toml --redact --no-banner
+    - bash .ars/service-role-scan.sh
     - bash .ars/gitignore-hygiene.sh
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
+      when: never                       # avoid the duplicate branch+MR pipeline
     - if: '$CI_COMMIT_BRANCH'
+    - if: '$CI_COMMIT_TAG'

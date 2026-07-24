@@ -1,4 +1,8 @@
 name: ars-gates
+# Reusable gate workflow. Consumed by a stamped repo with a 4-line caller:
+#   jobs: { ars: { uses: axovia-mkt/ars-gates/.github/workflows/gates.yml@v1 } }
+# The stamped repo must carry (per the ARS checklist): root .gitleaks.toml and
+# .ars/{gitleaks-base.toml,gitignore-hygiene.sh,service-role-scan.sh}.
 on:
   workflow_call:
     inputs:
@@ -6,43 +10,71 @@ on:
         required: false
         type: string
         default: "20"
+      gitleaks-version:
+        required: false
+        type: string
+        default: "8.30.1"
 jobs:
   gates:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }   # full history for history scan
-      - name: Secret scan (full history)
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITLEAKS_CONFIG: .gitleaks.toml
-      - name: service_role JWT check
-        shell: bash
+        with: { fetch-depth: 0 }   # full history for the secret scan
+      - name: Assert repo is stamped (ARS files present)
         run: |
-          hits=$(grep -rEo 'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+' . \
-            --include='*' -I 2>/dev/null | sort -u || true)
-          bad=0
-          for t in $hits; do
-            payload=$(echo "$t" | cut -d. -f2)
-            pad=$(( (4 - ${#payload} % 4) % 4 )); payload="$payload$(printf '=%.0s' $(seq 1 $pad))"
-            if echo "$payload" | tr '_-' '/+' | base64 -d 2>/dev/null | grep -q '"role":"service_role"'; then
-              echo "BLOCK: service_role JWT found"; bad=1
-            fi
+          for f in .gitleaks.toml .ars/gitleaks-base.toml .ars/gitignore-hygiene.sh .ars/service-role-scan.sh; do
+            [ -f "$f" ] || { echo "ARS: missing $f — run the ARS stamping checklist"; exit 1; }
           done
-          exit $bad
+      # Use the pinned gitleaks BINARY (MIT, free) — NOT gitleaks-action, which requires a
+      # paid GITLEAKS_LICENSE for org-owned repos and would turn this gate red everywhere.
+      - name: Install gitleaks (pinned, license-free CLI)
+        env:
+          GLV: ${{ inputs.gitleaks-version }}
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GLV}/gitleaks_${GLV}_linux_x64.tar.gz" -o /tmp/gl.tgz
+          tar -xzf /tmp/gl.tgz -C /tmp gitleaks
+          sudo install /tmp/gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+      - name: Secret scan (full git history)
+        run: gitleaks detect --config .gitleaks.toml --redact --no-banner
+      - name: service_role JWT check
+        run: bash .ars/service-role-scan.sh
       - name: gitignore hygiene
         run: bash .ars/gitignore-hygiene.sh
-      - name: Lint (only if script exists)
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Install deps (once, only if package.json present)
+        id: deps
         run: |
-          if node -e "process.exit(require('./package.json').scripts?.lint?0:1)" 2>/dev/null; then
-            npm ci && npm run lint
+          if [ -f package.json ]; then
+            echo "has_pkg=true" >> "$GITHUB_OUTPUT"
+            if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          else
+            echo "no package.json — skipping node checks"
+            echo "has_pkg=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Lint (only if script exists)
+        if: steps.deps.outputs.has_pkg == 'true'
+        run: |
+          if node -e "process.exit(require('./package.json').scripts?.lint?0:1)"; then
+            npm run lint
           else echo "no lint script — skip"; fi
       - name: Typecheck (only if script exists)
+        if: steps.deps.outputs.has_pkg == 'true'
         run: |
-          if node -e "process.exit(require('./package.json').scripts?.['check-types']||require('./package.json').scripts?.typecheck?0:1)" 2>/dev/null; then
-            npm run check-types || npm run typecheck; fi
+          rc=0
+          node -e "const s=require('./package.json').scripts||{};process.exit(s['check-types']?0:(s.typecheck?2:1))" || rc=$?
+          case "$rc" in
+            0) npm run check-types ;;
+            2) npm run typecheck ;;
+            *) echo "no typecheck script — skip" ;;
+          esac
       - name: Build (WARN in v0 — non-blocking)
+        if: steps.deps.outputs.has_pkg == 'true'
         continue-on-error: true
         run: |
-          if node -e "process.exit(require('./package.json').scripts?.build?0:1)" 2>/dev/null; then
-            npm run build; fi
+          if node -e "process.exit(require('./package.json').scripts?.build?0:1)"; then
+            npm run build
+          else echo "no build script — skip"; fi
