@@ -1,0 +1,12 @@
+# Pinned. Copied into each repo as ./lefthook.yml. Install with: lefthook install
+# Pre-commit is intentionally tiny (target sub-3s): secrets + hygiene only.
+# lint/typecheck/build live in CI, never on every commit.
+min_version: 1.7.0
+pre-commit:
+  parallel: true
+  commands:
+    secret-scan:
+      # staged-diff scan of the pending commit; gitleaks pinned via the runner's installed version
+      run: gitleaks protect --staged --redact --config .gitleaks.toml
+    gitignore-hygiene:
+      run: bash .ars/gitignore-hygiene.sh
