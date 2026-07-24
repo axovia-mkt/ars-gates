@@ -1,0 +1,9 @@
+ars-gates:
+  image: zricethezav/gitleaks:latest   # pin to a digest in v1 tag
+  stage: test
+  script:
+    - gitleaks detect --config .gitleaks.toml --redact -v
+    - bash .ars/gitignore-hygiene.sh
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH'
