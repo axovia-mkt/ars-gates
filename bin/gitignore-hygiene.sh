@@ -7,6 +7,7 @@ must_ignore=(".env" ".env.local" ".env.production" ".mcp.json" ".vercel")
 # 1) nothing sensitive may be tracked
 while IFS= read -r f; do
   case "$f" in
+    *.example|*.sample|*.template|*.dist) : ;;   # committed env templates are safe (no real secrets)
     .env|.env.*|*/.env|*/.env.*|.mcp.json|*/.mcp.json)
       echo "BLOCK: sensitive file is tracked by git: $f"; fail=1 ;;
   esac
