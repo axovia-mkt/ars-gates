@@ -55,14 +55,19 @@ jobs:
             echo "no package.json — skipping node checks"
             echo "has_pkg=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Lint (only if script exists)
+      # Code-quality steps WARN (continue-on-error) — they surface issues but do NOT block.
+      # The ARS hard floor is the SECURITY gates above (secret scan, service_role, hygiene),
+      # so the standard is adoptable on existing repos that carry pre-existing lint/type debt.
+      - name: Lint (WARN — only if script exists)
         if: steps.deps.outputs.has_pkg == 'true'
+        continue-on-error: true
         run: |
           if node -e "process.exit(require('./package.json').scripts?.lint?0:1)"; then
             npm run lint
           else echo "no lint script — skip"; fi
-      - name: Typecheck (only if script exists)
+      - name: Typecheck (WARN — only if script exists)
         if: steps.deps.outputs.has_pkg == 'true'
+        continue-on-error: true
         run: |
           rc=0
           node -e "const s=require('./package.json').scripts||{};process.exit(s['check-types']?0:(s.typecheck?2:1))" || rc=$?
