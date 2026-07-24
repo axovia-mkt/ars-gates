@@ -1,0 +1,17 @@
+name: selftest
+on: { push: { branches: ["**"] } }
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The canary calls `gitleaks` directly, so the binary must be on PATH.
+      # Pin the same version validated locally when the standard was built.
+      - name: Install gitleaks (pinned 8.30.1)
+        run: |
+          ver=8.30.1
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o /tmp/gitleaks.tgz
+          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+          sudo install /tmp/gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+      - run: bash bin/canary-test.sh
