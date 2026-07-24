@@ -1,0 +1,37 @@
+# Extends gitleaks' built-in default ruleset, then adds Axovia/Supabase-specific rules.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "supabase-management-token"
+description = "Supabase management API PAT (sbp_)"
+regex = '''\bsbp_[a-f0-9]{40,}\b'''
+keywords = ["sbp_"]
+
+[[rules]]
+id = "supabase-secret-key"
+description = "Supabase secret key (sb_secret_)"
+regex = '''\bsb_secret_[A-Za-z0-9_-]{20,}\b'''
+keywords = ["sb_secret_"]
+
+[[rules]]
+id = "postgres-connection-string"
+description = "Postgres/pooler connection string with embedded password"
+regex = '''postgres(?:ql)?://[^:@\s]+:[^@\s]+@[^\s/]+'''
+keywords = ["postgres://", "postgresql://"]
+
+# NOTE on service_role JWTs: gitleaks cannot decode a JWT's role claim inline.
+# Detection is handled by the CI job (Task 5) which greps for eyJ... tokens whose
+# decoded payload has "role":"service_role". Here we only allowlist the public anon key.
+
+[allowlist]
+description = "Public-by-design keys and safe fixtures (never block these)"
+# Supabase anon/publishable keys are RLS-gated and meant to ship in the browser.
+regexTarget = "match"
+regexes = [
+  '''sb_publishable_[A-Za-z0-9_-]+''',
+]
+# Allow the CI/hook canary fixture path used by Task 13/selftest.
+paths = [
+  '''(^|/)ars-canary-fixture(/|$)''',
+]
