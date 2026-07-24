@@ -1,0 +1,48 @@
+name: ars-gates
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        required: false
+        type: string
+        default: "20"
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }   # full history for history scan
+      - name: Secret scan (full history)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITLEAKS_CONFIG: .gitleaks.toml
+      - name: service_role JWT check
+        shell: bash
+        run: |
+          hits=$(grep -rEo 'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+' . \
+            --include='*' -I 2>/dev/null | sort -u || true)
+          bad=0
+          for t in $hits; do
+            payload=$(echo "$t" | cut -d. -f2)
+            pad=$(( (4 - ${#payload} % 4) % 4 )); payload="$payload$(printf '=%.0s' $(seq 1 $pad))"
+            if echo "$payload" | tr '_-' '/+' | base64 -d 2>/dev/null | grep -q '"role":"service_role"'; then
+              echo "BLOCK: service_role JWT found"; bad=1
+            fi
+          done
+          exit $bad
+      - name: gitignore hygiene
+        run: bash .ars/gitignore-hygiene.sh
+      - name: Lint (only if script exists)
+        run: |
+          if node -e "process.exit(require('./package.json').scripts?.lint?0:1)" 2>/dev/null; then
+            npm ci && npm run lint
+          else echo "no lint script — skip"; fi
+      - name: Typecheck (only if script exists)
+        run: |
+          if node -e "process.exit(require('./package.json').scripts?.['check-types']||require('./package.json').scripts?.typecheck?0:1)" 2>/dev/null; then
+            npm run check-types || npm run typecheck; fi
+      - name: Build (WARN in v0 — non-blocking)
+        continue-on-error: true
+        run: |
+          if node -e "process.exit(require('./package.json').scripts?.build?0:1)" 2>/dev/null; then
+            npm run build; fi
